@@ -1,4 +1,8 @@
-use crate::{app::App, helpers::progress_fraction};
+use crate::{
+    app::App,
+    helpers::progress_fraction,
+    pages::icons::{ArrowDirection, arrow_button},
+};
 use eframe::egui;
 
 pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
@@ -34,21 +38,23 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.strong(&entry.status);
                 if entry.status == "Queued" {
-                    if ui
-                        .add_enabled(
-                            app.can_move_download(entry.id, -1),
-                            egui::Button::new("Move up"),
-                        )
-                        .clicked()
+                    if arrow_button(
+                        ui,
+                        ArrowDirection::Up,
+                        app.can_move_download(entry.id, -1),
+                        "Move up",
+                    )
+                    .clicked()
                     {
                         move_request = Some((entry.id, -1));
                     }
-                    if ui
-                        .add_enabled(
-                            app.can_move_download(entry.id, 1),
-                            egui::Button::new("Move down"),
-                        )
-                        .clicked()
+                    if arrow_button(
+                        ui,
+                        ArrowDirection::Down,
+                        app.can_move_download(entry.id, 1),
+                        "Move down",
+                    )
+                    .clicked()
                     {
                         move_request = Some((entry.id, 1));
                     }

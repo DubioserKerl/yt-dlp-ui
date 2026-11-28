@@ -1,3 +1,4 @@
+use super::icons::status_icon;
 use crate::{
     app::App,
     helpers::{render_extra_args, render_overrides},
@@ -43,11 +44,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
         };
         ui.group(|ui| {
             ui.horizontal(|ui| {
-                if entry.error.is_empty() {
-                    ui.weak("Ready");
-                } else {
-                    ui.colored_label(egui::Color32::RED, "Failed");
-                }
+                status_icon(ui, entry.error.is_empty());
                 ui.vertical(|ui| {
                     if !entry.title.is_empty() {
                         ui.strong(&entry.title);

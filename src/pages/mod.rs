@@ -1,5 +1,6 @@
 mod downloads;
 mod history;
+mod icons;
 mod logs;
 mod options;
 mod staging;
