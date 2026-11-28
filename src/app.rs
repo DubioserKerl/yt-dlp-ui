@@ -148,6 +148,11 @@ fn add_missing_built_in_presets(config: &mut Config) {
     }
 }
 
+fn is_placeholder_progress_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains('%') && lower.contains("unknown b/s") && lower.contains("eta unknown")
+}
+
 fn unix_timestamp() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1060,9 +1065,11 @@ impl App {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Line(id, line) => {
-                    self.logs.push_back(format!("[{id}] {line}"));
-                    while self.logs.len() > 5000 {
-                        self.logs.pop_front();
+                    if !is_placeholder_progress_line(&line) {
+                        self.logs.push_back(format!("[{id}] {line}"));
+                        while self.logs.len() > 5000 {
+                            self.logs.pop_front();
+                        }
                     }
                     if let Some(entry) = self.downloads.iter_mut().find(|entry| entry.id == id) {
                         if entry.status != "Cancelling…" {
