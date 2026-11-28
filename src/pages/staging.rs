@@ -43,11 +43,11 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
         };
         ui.group(|ui| {
             ui.horizontal(|ui| {
-                ui.label(if entry.error.is_empty() {
-                    "◷"
+                if entry.error.is_empty() {
+                    ui.weak("Ready");
                 } else {
-                    "⚠ Failed"
-                });
+                    ui.colored_label(egui::Color32::RED, "Failed");
+                }
                 ui.vertical(|ui| {
                     if !entry.title.is_empty() {
                         ui.strong(&entry.title);
