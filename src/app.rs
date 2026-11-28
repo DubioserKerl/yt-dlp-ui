@@ -153,6 +153,10 @@ fn is_placeholder_progress_line(line: &str) -> bool {
     lower.contains('%') && lower.contains("unknown b/s") && lower.contains("eta unknown")
 }
 
+fn is_download_progress_line(line: &str) -> bool {
+    line.trim_start().starts_with("[download]") && line.contains('%')
+}
+
 fn unix_timestamp() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1065,6 +1069,12 @@ impl App {
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Line(id, line) => {
+                    if is_download_progress_line(&line) {
+                        let prefix = format!("[{id}] [download]");
+                        self.logs.retain(|logged_line| {
+                            !(logged_line.starts_with(&prefix) && logged_line.contains('%'))
+                        });
+                    }
                     if !is_placeholder_progress_line(&line) {
                         self.logs.push_back(format!("[{id}] {line}"));
                         while self.logs.len() > 5000 {
