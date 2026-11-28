@@ -9,6 +9,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.text_edit_singleline(&mut app.log_filter);
         if ui.button("Clear log").clicked() {
             app.logs.clear();
+            app.selected_log_text = None;
         }
     });
     if app.logs.is_empty() {
@@ -53,10 +54,22 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                                 .frame(false)
                                 .id(egui::Id::new(("download-log-line", id, index)))
                                 .show(ui);
-                            let selected = output
+                            let selection = output
                                 .cursor_range
                                 .filter(|range| !range.is_empty())
-                                .map(|range| range.slice_str(line).to_string());
+                                .map(|range| range.slice_str(&text).to_string());
+                            if let Some(selection) = selection {
+                                app.selected_log_text = Some((*id, line.clone(), selection));
+                            } else if output.response.clicked_by(egui::PointerButton::Primary) {
+                                app.selected_log_text = None;
+                            }
+                            let selected = app
+                                .selected_log_text
+                                .as_ref()
+                                .filter(|(selected_id, selected_line, _)| {
+                                    selected_id == id && selected_line == line
+                                })
+                                .map(|(_, _, selected_text)| selected_text.clone());
                             output.response.context_menu(|ui| {
                                 if ui
                                     .add_enabled(
