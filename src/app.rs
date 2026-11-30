@@ -1,7 +1,7 @@
 use crate::{
     helpers::{
-        canonical, cleanup_partial_files, is_youtube_url, normalize_staging_url,
-        parse_command_line, parse_format_list, pump_output,
+        canonical, cleanup_partial_files, is_youtube_playlist_url, is_youtube_url,
+        normalize_staging_url, parse_command_line, parse_format_list, pump_output,
     },
     model::{
         Config, Entry, Event, FormatState, HistoryFile, Page, PlaylistItem, SPECS, built_in_presets,
@@ -148,6 +148,20 @@ fn add_missing_built_in_presets(config: &mut Config) {
     }
 }
 
+fn add_default_playlist_template(config: &mut Config) {
+    if !config.settings.contains_key("output_playlist") {
+        let single_template = config
+            .settings
+            .get("output")
+            .map(String::as_str)
+            .unwrap_or("%(title)s.%(ext)s");
+        config.settings.insert(
+            "output_playlist".into(),
+            format!("[%(playlist_index)s] {single_template}"),
+        );
+    }
+}
+
 fn is_placeholder_progress_line(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     lower.contains('%') && lower.contains("unknown b/s") && lower.contains("eta unknown")
@@ -222,6 +236,7 @@ impl App {
             .ok()
             .and_then(|contents| toml::from_str(&contents).ok())
             .unwrap_or_default();
+        add_default_playlist_template(&mut config);
         add_missing_built_in_presets(&mut config);
         let (mut history, next_id, notice) = restore_history(&config);
         let (mut staging, staging_notice) = restore_staging();
@@ -513,7 +528,11 @@ impl App {
     fn command_args(&self, entry: &Entry) -> Vec<String> {
         let mut args = Vec::new();
         let selected_preset = self.config.presets.get(&entry.preset);
+        let is_playlist = is_youtube_playlist_url(&entry.url);
         for spec in SPECS {
+            if spec.key == "output_playlist" {
+                continue;
+            }
             let value = entry
                 .overrides
                 .get(spec.key)
@@ -523,6 +542,21 @@ impl App {
                 })
                 .or_else(|| self.config.settings.get(spec.key).cloned())
                 .unwrap_or_default();
+            let value = if spec.key == "output" && is_playlist {
+                entry
+                    .overrides
+                    .get("output_playlist")
+                    .cloned()
+                    .or_else(|| {
+                        selected_preset
+                            .and_then(|preset| preset.settings.get("output_playlist").cloned())
+                    })
+                    .or_else(|| self.config.settings.get("output_playlist").cloned())
+                    .filter(|template| !template.is_empty())
+                    .unwrap_or(value)
+            } else {
+                value
+            };
             if value.is_empty() {
                 continue;
             }
@@ -1095,6 +1129,7 @@ impl App {
         {
             Some(config) => {
                 self.config = config;
+                add_default_playlist_template(&mut self.config);
                 add_missing_built_in_presets(&mut self.config);
                 self.notice = "Configuration imported".into();
             }
@@ -1125,6 +1160,9 @@ impl App {
             .settings
             .iter()
             .filter_map(|(key, value)| {
+                if key == "output_playlist" {
+                    return None;
+                }
                 let spec = SPECS.iter().find(|spec| spec.key == key)?;
                 if matches!(spec.kind, crate::model::Kind::Bool) {
                     match (spec.key, value.as_str()) {

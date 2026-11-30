@@ -23,6 +23,7 @@ impl Default for Config {
             ("format", "bestvideo+bestaudio/best"),
             ("remux_video", ""),
             ("output", "%(title)s.%(ext)s"),
+            ("output_playlist", "[%(playlist_index)s] %(title)s.%(ext)s"),
             ("download_archive", ""),
             ("paths", ""),
             ("audio_format", "mp3"),
@@ -209,6 +210,7 @@ impl Spec {
             | "min_filesize"
             | "max_filesize" => OptionCategory::VideoSelection,
             "output"
+            | "output_playlist"
             | "paths"
             | "cookies"
             | "cookies_from_browser"
@@ -260,6 +262,13 @@ pub(crate) const SPECS: &[Spec] = &[
         flag: "-o",
         kind: Kind::Text,
         help: "%(title)s.%(ext)s",
+    },
+    Spec {
+        key: "output_playlist",
+        label: "Playlist filename template",
+        flag: "-o",
+        kind: Kind::Text,
+        help: "%(playlist_index)s is the video's position in the playlist",
     },
     Spec {
         key: "paths",
