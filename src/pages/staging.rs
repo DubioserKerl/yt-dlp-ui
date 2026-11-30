@@ -223,6 +223,9 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                         playlist_load_ids.push(entry.id);
                     }
                 }
+                if let Some(error) = app.playlist_errors.get(&entry.id) {
+                    ui.colored_label(egui::Color32::RED, error);
+                }
                 if let Some(items) = app.playlist_previews.get(&entry.id) {
                     ui.label(format!("Playlist contains {} videos:", items.len()));
                     let selected = app

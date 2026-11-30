@@ -191,6 +191,7 @@ pub(crate) struct App {
     pub(crate) format_states: HashMap<u64, FormatState>,
     pub(crate) playlist_previews: HashMap<u64, Vec<PlaylistItem>>,
     pub(crate) playlist_loading: Vec<u64>,
+    pub(crate) playlist_errors: HashMap<u64, String>,
     pub(crate) selected_playlist_items: HashMap<u64, Vec<bool>>,
     pub(crate) queue_paused: bool,
     pub(crate) logs: VecDeque<String>,
@@ -274,6 +275,7 @@ impl App {
             format_states: HashMap::new(),
             playlist_previews: HashMap::new(),
             playlist_loading: Vec::new(),
+            playlist_errors: HashMap::new(),
             selected_playlist_items: HashMap::new(),
             queue_paused: false,
             logs: VecDeque::new(),
@@ -411,6 +413,10 @@ impl App {
     pub(crate) fn remove_staging(&mut self, id: u64) {
         self.staging.retain(|entry| entry.id != id);
         self.format_states.remove(&id);
+        self.playlist_previews.remove(&id);
+        self.playlist_errors.remove(&id);
+        self.playlist_loading.retain(|loading_id| *loading_id != id);
+        self.selected_playlist_items.remove(&id);
         self.save_staging_if_changed();
     }
 
@@ -680,7 +686,10 @@ impl App {
             return;
         };
         let url = entry.url.clone();
+        let overrides = entry.overrides.clone();
         let executable = self.config.executable.clone();
+        let settings = self.config.settings.clone();
+        self.playlist_errors.remove(&id);
         self.playlist_loading.push(id);
         let tx = self.tx.clone();
         thread::spawn(move || {
@@ -689,32 +698,93 @@ impl App {
                 "--flat-playlist",
                 "--ignore-errors",
                 "--no-warnings",
-                "--print",
-                "%(title)s\\t%(webpage_url)s",
-                &url,
+                "--no-progress",
+                "--yes-playlist",
+                "--dump-single-json",
+                "--encoding",
+                "UTF-8",
             ]);
+            for (key, flag) in [
+                ("proxy", "--proxy"),
+                ("cookies", "--cookies"),
+                ("cookies_from_browser", "--cookies-from-browser"),
+                ("socket_timeout", "--socket-timeout"),
+            ] {
+                if let Some(value) = overrides
+                    .get(key)
+                    .or_else(|| settings.get(key))
+                    .filter(|value| !value.trim().is_empty())
+                {
+                    command.args([flag, value]);
+                }
+            }
+            command.arg(&url);
             command.stdout(Stdio::piped()).stderr(Stdio::piped());
             configure_hidden_console(&mut command);
             let result = match command.output() {
                 Ok(output) if output.status.success() => {
-                    let rows = String::from_utf8_lossy(&output.stdout);
-                    let items = rows
-                        .lines()
-                        .filter_map(|row| {
-                            let (title, url) = row.split_once('\t')?;
-                            is_youtube_url(url).then(|| PlaylistItem {
-                                title: title.into(),
-                                url: normalize_staging_url(url),
-                            })
+                    let parsed = serde_json::from_slice::<serde_json::Value>(&output.stdout);
+                    let parse_error = parsed.as_ref().err().map(ToString::to_string);
+                    let items = parsed
+                        .ok()
+                        .and_then(|value| {
+                            let entries = value.get("entries")?.as_array()?;
+                            Some(
+                                entries
+                                    .iter()
+                                    .filter_map(|entry| {
+                                        let id = entry.get("id")?.as_str()?;
+                                        let title = entry
+                                            .get("title")
+                                            .and_then(serde_json::Value::as_str)
+                                            .filter(|title| !title.trim().is_empty())
+                                            .unwrap_or(id);
+                                        let item_url = entry
+                                            .get("webpage_url")
+                                            .and_then(serde_json::Value::as_str)
+                                            .filter(|url| is_youtube_url(url))
+                                            .or_else(|| {
+                                                entry
+                                                    .get("url")
+                                                    .and_then(serde_json::Value::as_str)
+                                                    .filter(|url| is_youtube_url(url))
+                                            })
+                                            .map(str::to_string)
+                                            .unwrap_or_else(|| {
+                                                format!("https://www.youtube.com/watch?v={id}")
+                                            });
+                                        Some(PlaylistItem {
+                                            title: title.to_string(),
+                                            url: normalize_staging_url(&item_url),
+                                        })
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
                         })
-                        .collect::<Vec<_>>();
+                        .unwrap_or_default();
                     if items.is_empty() {
-                        Err("No playlist items were returned by yt-dlp.".into())
+                        let details = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                        Err(if details.is_empty() {
+                            if let Some(parse_error) = parse_error {
+                                format!("Could not parse yt-dlp playlist response: {parse_error}")
+                            } else {
+                                "yt-dlp returned no playlist entries. Check that the URL contains a valid playlist ID.".into()
+                            }
+                        } else {
+                            details
+                        })
                     } else {
                         Ok(items)
                     }
                 }
-                Ok(output) => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
+                Ok(output) => {
+                    let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    Err(if error.is_empty() {
+                        format!("yt-dlp exited with {}", output.status)
+                    } else {
+                        error
+                    })
+                }
                 Err(error) => Err(format!("Could not start {executable}: {error}")),
             };
             let _ = tx.send(Event::Playlist(id, result));
@@ -1255,11 +1325,15 @@ impl App {
                     self.playlist_loading.retain(|loading_id| *loading_id != id);
                     match result {
                         Ok(items) => {
+                            self.playlist_errors.remove(&id);
                             self.selected_playlist_items
                                 .insert(id, vec![false; items.len()]);
                             self.playlist_previews.insert(id, items);
                         }
-                        Err(error) => self.notice = format!("Could not load playlist: {error}"),
+                        Err(error) => {
+                            self.playlist_errors.insert(id, error.clone());
+                            self.notice = format!("Could not load playlist: {error}");
+                        }
                     }
                 }
             }
