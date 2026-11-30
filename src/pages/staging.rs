@@ -1,7 +1,7 @@
 use super::icons::status_icon;
 use crate::{
     app::App,
-    helpers::{render_extra_args, render_overrides},
+    helpers::{is_youtube_playlist_url, render_extra_args, render_overrides},
 };
 use eframe::egui;
 
@@ -33,6 +33,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut playlist_load_ids = Vec::new();
     let mut playlist_stage_ids = Vec::new();
     for entry in app.staging.iter_mut() {
+        let has_playlist = is_youtube_playlist_url(&entry.url);
         let mut override_baseline = baseline.clone();
         if let Some(preset) = app.config.presets.get(&entry.preset) {
             override_baseline.extend(preset.settings.clone());
@@ -104,33 +105,35 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             });
-            if app.playlist_loading.contains(&entry.id) {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Loading playlist preview…");
-                });
-            } else if !app.playlist_previews.contains_key(&entry.id) {
-                if ui.button("Preview playlist").clicked() {
-                    playlist_load_ids.push(entry.id);
-                }
-            }
-            if let Some(items) = app.playlist_previews.get(&entry.id) {
-                ui.label(format!("Playlist contains {} videos:", items.len()));
-                let selected = app
-                    .selected_playlist_items
-                    .entry(entry.id)
-                    .or_insert_with(|| vec![false; items.len()]);
-                egui::ScrollArea::vertical()
-                    .max_height(260.0)
-                    .show(ui, |ui| {
-                        for (index, item) in items.iter().enumerate() {
-                            if let Some(include) = selected.get_mut(index) {
-                                ui.checkbox(include, format!("{} — {}", item.title, item.url));
-                            }
-                        }
+            if has_playlist {
+                if app.playlist_loading.contains(&entry.id) {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Loading playlist preview…");
                     });
-                if ui.button("Add selected videos to staging").clicked() {
-                    playlist_stage_ids.push(entry.id);
+                } else if !app.playlist_previews.contains_key(&entry.id) {
+                    if ui.button("Preview playlist").clicked() {
+                        playlist_load_ids.push(entry.id);
+                    }
+                }
+                if let Some(items) = app.playlist_previews.get(&entry.id) {
+                    ui.label(format!("Playlist contains {} videos:", items.len()));
+                    let selected = app
+                        .selected_playlist_items
+                        .entry(entry.id)
+                        .or_insert_with(|| vec![false; items.len()]);
+                    egui::ScrollArea::vertical()
+                        .max_height(260.0)
+                        .show(ui, |ui| {
+                            for (index, item) in items.iter().enumerate() {
+                                if let Some(include) = selected.get_mut(index) {
+                                    ui.checkbox(include, format!("{} — {}", item.title, item.url));
+                                }
+                            }
+                        });
+                    if ui.button("Add selected videos to staging").clicked() {
+                        playlist_stage_ids.push(entry.id);
+                    }
                 }
             }
             let override_section = ui.collapsing("Override arguments for this download", |ui| {

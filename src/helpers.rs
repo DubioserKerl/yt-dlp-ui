@@ -377,6 +377,23 @@ pub(crate) fn is_youtube_url(value: &str) -> bool {
             || lower.contains("/live/"))
 }
 
+pub(crate) fn is_youtube_playlist_url(value: &str) -> bool {
+    let url = value.trim().to_lowercase();
+    if !is_youtube_url(&url) {
+        return false;
+    }
+
+    let Some((base, query)) = url.split_once('?') else {
+        return false;
+    };
+    base.contains("/playlist")
+        && query.split('&').any(|parameter| {
+            parameter
+                .split_once('=')
+                .is_some_and(|(key, value)| key == "list" && !value.is_empty())
+        })
+}
+
 pub(crate) fn canonical(url: &str) -> String {
     url.trim_end_matches('/').to_lowercase()
 }
