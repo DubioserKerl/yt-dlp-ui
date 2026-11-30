@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>yt-dlp UI — Codebase Guide</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header>
+      <p class="eyebrow">A guided tour of a Rust desktop application</p>
+      <h1>yt-dlp UI</h1>
+      <p>A native desktop front end for staging YouTube downloads, configuring yt-dlp, and following each download to completion.</p>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="workflow.html">Workflow</a>
+        <a href="configuration.html">Configuration</a>
+        <a href="rust.html">Rust guide</a>
+        <a href="implementation.html">Implementation details</a>
+      </nav>
+    </header>
+    <main>
+      <section>
+        <h2>What the app does</h2>
+        <p>The app watches the clipboard for YouTube video and playlist links, then presents them in a staging list. The user can edit per-download arguments and confirm each item. Playlist URLs automatically enable playlist downloading and use a separate filename template with the playlist position in the name. It launches an existing yt-dlp executable, streams its output into the active-download view, moves successful downloads to history, and returns failures to staging with an error message.</p>
+        <p>The project uses Rust 2024, <code>eframe</code>/<code>egui</code> for its native interface, <code>serde</code> and TOML for settings, <code>arboard</code> for clipboard access, and <code>rfd</code> for file pickers. Its custom play-and-download icon is provided as SVG, PNG, and ICO assets; Windows builds embed the ICO in the executable. <a href="../README.md">The README</a> covers startup and the user workflow.</p>
+      </section>
+      <section>
+        <h2>How the modules fit together</h2>
+        <figure>
+          <svg viewBox="0 0 900 300" role="img" aria-label="The application module connects the UI pages with the settings model and shared helpers">
+            <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#95633c"/></marker></defs>
+            <g class="node">
+              <rect x="25" y="105" width="145" height="68" rx="12"/><text x="97" y="133">main.rs</text><text x="97" y="153">starts eframe</text>
+              <rect x="230" y="105" width="150" height="68" rx="12"/><text x="305" y="133">app</text><text x="305" y="153">state + lifecycle</text>
+              <rect x="455" y="25" width="180" height="68" rx="12"/><text x="545" y="53">pages/</text><text x="545" y="73">four UI screens</text>
+              <rect x="455" y="125" width="180" height="68" rx="12"/><text x="545" y="153">model</text><text x="545" y="173">settings + downloads</text>
+              <rect x="455" y="225" width="180" height="58" rx="12"/><text x="545" y="250">helpers</text><text x="545" y="268">widgets + parsing</text>
+              <rect x="715" y="105" width="160" height="68" rx="12"/><text x="795" y="133">yt-dlp</text><text x="795" y="153">child process</text>
+            </g>
+            <g class="edge"><path d="M170 139 H230"/><path d="M380 125 Q418 70 455 60"/><path d="M380 139 H455"/><path d="M380 153 Q418 220 455 250"/><path d="M635 155 H715"/></g>
+          </svg>
+          <figcaption>The app owns long-lived state and invokes page renderers. Shared widgets and parsing live in helpers; models define settings and download entries.</figcaption>
+        </figure>
+        <div class="cards">
+          <a href="architecture.html"><b>Architecture</b><span>Files, responsibilities, and communication.</span></a>
+          <a href="workflow.html"><b>Download workflow</b><span>Clipboard, staging, process, errors, and history.</span></a>
+          <a href="configuration.html"><b>Configuration</b><span>Typed settings, TOML, and command-line conversion.</span></a>
+          <a href="rust.html"><b>Rust guide</b><span>Ownership, enums, channels, and module boundaries.</span></a>
+          <a href="implementation.html"><b>Implementation details</b><span>Notifications, subprocesses, progress, history, clipboard, and GUI frames.</span></a>
+        </div>
+      </section>
+      <section>
+        <h2>Application lifecycle</h2>
+        <ol>
+          <li><code>main.rs</code> calls <code>app::run</code> to open the native egui window.</li>
+          <li><code>App::new</code> loads settings, persistent staging, and history from the working directory and initializes clipboard and event channels.</li>
+          <li>Each UI frame polls the clipboard and consumes output events from background download threads.</li>
+          <li>The active page draws its controls and updates app state in response to user actions.</li>
+          <li>Confirmed downloads run as child processes. Completion moves the entry to history; errors put it back in staging.</li>
+        </ol>
+        <p class="callout">Settings, staging entries, and completed-download history are persisted as TOML files in the current working directory. Archive recovery seeds History only when the app history file does not exist; deleting history is therefore preserved across restarts.</p>
+      </section>
+      <section>
+        <h2>Build and launch</h2>
+        <pre><code>cargo run</code></pre>
+        <p>The window opens at 1280 × 900, can be resized, and scrolls page content horizontally or vertically when needed. Set the yt-dlp executable path on the Options page when it is not available as <code>yt-dlp</code> on <code>PATH</code>. Settings are saved in TOML in the current working directory.</p>
+      </section>
+    </main>
+    <footer><a href="../README.md">Project README</a> · Static documentation for this source tree.</footer>
+  </body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Implementation Details — yt-dlp UI</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header>
+      <p class="eyebrow">Implementation guide · Rust and crate APIs</p>
+      <h1>How the app works</h1>
+      <p>A source-linked explanation of the UI, notifications, process supervision, progress, history, and clipboard polling.</p>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="workflow.html">Workflow</a>
+        <a href="configuration.html">Configuration</a>
+        <a href="rust.html">Rust guide</a>
+        <a href="implementation.html">Implementation details</a>
+      </nav>
+    </header>
+    <main>
+      <section id="notifications">
+        <h2>1. Creating and animating notification windows</h2>
+        <p>Notifications are separate operating-system processes. When an event needs a notification, <a href="../src/app.rs"><code>App::notify</code></a> starts the current executable again with a <code>--notification</code> argument and passes the message, title, URL, configured display time, and color scheme as separate process arguments. It reserves a display slot so several events appear in order instead of stacking on top of one another.</p>
+        <p><code>app::run</code> detects this argument before creating the main app and calls <code>run_notification</code>. That function creates another native eframe application containing <code>NotificationPopup</code>. The popup gets the app icon from the embedded PNG, paints the app name and event message in a shared card layout, and uses the chosen palette for its background, border, and accent color.</p>
+        <p>On each popup frame, <code>NotificationPopup::update</code> reads the monitor size, calculates a bottom-right target, and sends an <code>OuterPosition</code> viewport command. Its animation uses elapsed and remaining time to calculate entry and exit progress, then applies smoothstep easing (<code>p × p × (3 − 2p)</code>). The popup requests a repaint about every 16 ms during the slide and every 100 ms while it rests. Its own process and event loop keep this animation independent of the main window’s repaint cycle.</p>
+        <p>The configured display time is clamped to one through sixty seconds. The app tracks each child process, reaps exited children, and closes them when notifications are disabled or the main app exits.</p>
+        <p class="references">Source: <a href="../src/app.rs">notification process and popup code</a>. APIs: <a href="https://docs.rs/eframe/0.31.1/eframe/trait.App.html"><code>eframe::App</code></a>, <a href="https://docs.rs/eframe/0.31.1/eframe/fn.run_native.html"><code>eframe::run_native</code></a>, <a href="https://docs.rs/eframe/0.31.1/eframe/struct.NativeOptions.html"><code>NativeOptions</code></a>, <a href="https://docs.rs/egui/0.31.1/egui/viewport/struct.ViewportBuilder.html"><code>ViewportBuilder</code></a>, <a href="https://docs.rs/egui/0.31.1/egui/viewport/enum.ViewportCommand.html"><code>ViewportCommand</code></a>, <a href="https://docs.rs/egui/0.31.1/egui/struct.Context.html"><code>egui::Context</code></a>, and Rust’s <a href="https://doc.rust-lang.org/std/process/struct.Command.html"><code>std::process::Command</code></a>.</p>
+      </section>
+
+      <section id="yt-dlp-process">
+        <h2>2. Starting and supervising yt-dlp</h2>
+        <p><code>start_download</code> moves an entry from staging into the in-memory queue. <code>start_all_downloads</code> repeats that operation in staging order, switches to the Downloads page, and sends one count notification for the batch. <code>start_next_download</code> returns immediately if a process is already active; otherwise it selects the first queued entry.</p>
+        <p><code>command_args</code> combines baseline settings with per-entry overrides and extra arguments. The process receives <code>--encoding UTF-8</code> and <code>--newline</code>, while standard output and standard error are piped instead of opening a console window. On Windows, <code>configure_hidden_console</code> applies <code>CREATE_NO_WINDOW</code>.</p>
+        <p>For URLs with a playlist ID, argument construction selects the staged entry's playlist filename template, falling back through its selected preset to the baseline playlist template. Other URLs use the single-video template. The playlist setting is still passed as one <code>-o</code> argument; when an older config has no playlist template, startup derives it from the configured single-video template by adding <code>[%(playlist_index)s] </code>. Command-line export only emits the single-video template because one command cannot represent both URL-dependent choices.</p>
+        <p>A worker thread owns the <code>Child</code>. Two output-reader threads wrap the pipes in <code>BufReader</code>, read lines, and send <code>Event::Line</code> messages to the UI thread. The worker checks <code>Child::try_wait</code> about every 40 ms and checks its cancellation channel between checks. This keeps process waiting and pipe reads off the UI thread.</p>
+        <p>When cancellation arrives on Windows, <code>taskkill /T /F</code> terminates yt-dlp and its child-process tree, which can include FFmpeg; <code>Child::kill</code> is also issued as a fallback. Output readers are given a bounded time to finish so a descendant that inherited a pipe cannot hold the worker open indefinitely. The app records paths from yt-dlp’s <code>Destination:</code> output and removes the corresponding <code>.part</code>, <code>.ytdl</code>, and fragment files when possible.</p>
+        <p>The worker sends <code>Event::Done</code>. The UI thread moves successful entries into persistent history with a completion timestamp. Failures and cancellations return to staging with their error text. It then starts the next queued item, preserving FIFO order.</p>
+        <p class="references">Source: <a href="../src/app.rs">queue, argument building, process worker, cancellation, and event handling</a> and <a href="../src/helpers.rs"><code>pump_output</code> and partial-file cleanup</a>. APIs: Rust <a href="https://doc.rust-lang.org/std/process/struct.Command.html"><code>Command</code></a>, <a href="https://doc.rust-lang.org/std/process/struct.Child.html"><code>Child</code></a>, <a href="https://doc.rust-lang.org/std/thread/fn.spawn.html"><code>thread::spawn</code></a>, <a href="https://doc.rust-lang.org/std/sync/mpsc/index.html"><code>std::sync::mpsc</code></a>, <a href="https://doc.rust-lang.org/std/io/struct.BufReader.html"><code>BufReader</code></a>, and <a href="https://doc.rust-lang.org/std/io/trait.BufRead.html"><code>BufRead</code></a>.</p>
+      </section>
+
+      <section id="progress">
+        <h2>3. Rendering progress bars</h2>
+        <p>Each non-empty output line received for a download replaces that entry’s <code>progress</code> string. In <a href="../src/helpers.rs"><code>progress_fraction</code></a>, the app finds the first percent sign, scans backward over the number immediately before it, parses that number, clamps it to 0–100, and divides by 100. The Downloads page passes this fraction to <code>egui::ProgressBar::new</code> and uses the original output line as the bar’s text.</p>
+        <p>This is yt-dlp’s most recent per-item percentage, not a percentage calculated across an entire playlist. When yt-dlp starts the next video or media stream, its percentage can reset; the displayed bar can therefore move backward. On successful process exit the entry is marked complete and moves to History.</p>
+        <p class="references">Source: <a href="../src/helpers.rs">percentage parsing</a> and <a href="../src/pages/downloads.rs">progress widget</a>. APIs: <a href="https://docs.rs/egui/0.31.1/egui/widgets/struct.ProgressBar.html"><code>egui::ProgressBar</code></a> and <a href="https://doc.rust-lang.org/std/primitive.f32.html"><code>f32</code></a>.</p>
+      </section>
+
+      <section id="history-tree">
+        <h2>4. Building and managing the History tree</h2>
+        <p>On successful completion, the app stores the title, URL, progress text, and Unix completion timestamp in an <code>Entry</code>, appends it to History, and serializes the list to <code>yt-dlp-ui-history.toml</code>. Titles are fetched asynchronously with yt-dlp when first staged and saved with the entry; existing entries without titles are looked up during startup. Deleting an entry or using Clear all writes the updated list immediately.</p>
+        <p>The History renderer groups cloned entries into nested <code>BTreeMap</code> values keyed by year, month, and day. <code>date_parts</code> converts each timestamp’s UTC day count into a Gregorian date. The maps are iterated in reverse order to show newer dates first. A separate <code>CollapsingHeader</code> is created for each year, month, and day, with an ID salt that includes its date so egui can retain the correct open state between frames. Headers start closed. Entries with no completion timestamp, such as older archive-recovered rows, appear in an Undated group.</p>
+        <p>The existence of the app history file is also significant: yt-dlp archive recovery runs only when that file is absent. Therefore, an intentional empty history after Clear all remains empty on the next launch instead of being repopulated from the archive.</p>
+        <p class="references">Source: <a href="../src/pages/history.rs">tree construction and row controls</a>, <a href="../src/app.rs">completion timestamps and history persistence</a>, and <a href="../src/model.rs"><code>Entry</code></a>. APIs: Rust <a href="https://doc.rust-lang.org/std/collections/struct.BTreeMap.html"><code>BTreeMap</code></a> and <a href="https://doc.rust-lang.org/std/time/struct.SystemTime.html"><code>SystemTime</code></a>; egui <a href="https://docs.rs/egui/0.31.1/egui/containers/collapsing_header/struct.CollapsingHeader.html"><code>CollapsingHeader</code></a>.</p>
+      </section>
+
+      <section id="clipboard">
+        <h2>5. Monitoring the clipboard</h2>
+        <p><code>App</code> keeps an optional <code>arboard::Clipboard</code> and polls it from the normal app update every 900 ms. A stored <code>last_clipboard</code> value avoids processing the same full clipboard text twice. Changed text is split on whitespace; common surrounding punctuation is removed from each token before URL recognition.</p>
+        <p><code>is_youtube_url</code> accepts supported YouTube hosts and video, playlist, Shorts, and live URL shapes. <code>normalize_staging_url</code> normally retains only a video’s <code>v=</code> ID, but preserves both <code>v=</code> and <code>list=</code> when a watch URL identifies a playlist. Playlist URLs retain their <code>list=</code> ID; unrelated tracking parameters are removed. Staging and active-download duplicates are rejected. A URL found in History is allowed into staging and gets an inline warning marker.</p>
+        <p>Once inserted, the entry is saved in <code>yt-dlp-ui-staging.toml</code>. Its title lookup runs on a worker thread; a successful title is saved with the URL and reused by the staging, download, and history views.</p>
+        <p class="references">Source: <a href="../src/app.rs">clipboard polling and URL insertion</a>, <a href="../src/helpers.rs">URL recognition and normalization</a>, and <a href="../src/pages/staging.rs">staging row rendering</a>. APIs: <a href="https://docs.rs/arboard/3.7.0/arboard/struct.Clipboard.html"><code>arboard::Clipboard</code></a>, especially <a href="https://docs.rs/arboard/3.7.0/arboard/struct.Clipboard.html#method.get_text"><code>get_text</code></a>, and Rust <a href="https://doc.rust-lang.org/std/time/struct.Instant.html"><code>Instant</code></a>.</p>
+      </section>
+
+      <section id="gui">
+        <h2>6. Building the GUI</h2>
+        <p>The entry point <a href="../src/main.rs"><code>main</code></a> declares the project modules and calls <code>app::run</code>. The normal run path configures <code>eframe::NativeOptions</code> with the initial and minimum window sizes, resize behavior, and app icon, then calls <code>eframe::run_native</code> with <code>App::new</code>. The same binary has a second startup path for the notification child process.</p>
+        <p><code>App</code> implements <code>eframe::App</code>. Its <code>update</code> method is called for each frame: it polls the clipboard, applies worker events, draws a top navigation panel, and invokes the selected page renderer inside a scroll area. The app requests another frame after 300 ms for clipboard polling and event processing. Each page is an ordinary Rust module with a <code>show</code> function that receives the app state and an egui <code>Ui</code>.</p>
+        <p>egui uses immediate-mode UI: each frame’s Rust code describes the controls to display from the current state. Buttons and fields report input through their responses; the app changes its model, and the next frame draws the updated state. Shared option widgets are generated from the <code>SPECS</code> table and its <code>Kind</code> values, while page modules arrange the widgets into the user-facing workflow.</p>
+        <p class="references">Source: <a href="../src/main.rs">program entry</a>, <a href="../src/app.rs">native setup and app update</a>, <a href="../src/pages/mod.rs">page routing</a>, <a href="../src/pages/options.rs">Options page</a>, and <a href="../src/model.rs">typed option metadata</a>. APIs: <a href="https://docs.rs/eframe/0.31.1/eframe/trait.App.html"><code>eframe::App</code></a>, <a href="https://docs.rs/eframe/0.31.1/eframe/struct.NativeOptions.html"><code>NativeOptions</code></a>, <a href="https://docs.rs/eframe/0.31.1/eframe/fn.run_native.html"><code>run_native</code></a>, <a href="https://docs.rs/egui/0.31.1/egui/struct.Context.html"><code>egui::Context</code></a>, <a href="https://docs.rs/egui/0.31.1/egui/struct.Ui.html"><code>egui::Ui</code></a>, and <a href="https://docs.rs/egui/0.31.1/egui/containers/scroll_area/struct.ScrollArea.html"><code>ScrollArea</code></a>.</p>
+      </section>
+      <section id="queue-tools">
+        <h2>Queue tools, presets, and logs</h2>
+        <p>The Options page includes built-in Best video quality and Best audio quality presets, and stores custom presets as settings and extra arguments in the TOML config. Applying a built-in layers its format-related settings over the baseline; custom presets set their saved baseline. A staged entry can independently select a preset in its override panel, with any explicitly enabled field overrides taking precedence. The same page sets the automatic retry limit; failed entries also return to staging with a manual Retry action. Each staged entry may store its own output folder, passed as a per-download <code>-P</code> argument.</p>
+        <p>Playlist preview runs yt-dlp with <code>--flat-playlist</code>, <code>--yes-playlist</code>, and <code>--dump-single-json</code>, then parses the returned JSON into item titles and YouTube URLs without downloading media. The request also uses the staged entry's proxy/cookie overrides or the corresponding baseline settings. Preview failures appear beside the playlist item so the action can be retried. The staging view keeps a checkbox per item and adds selected videos as regular staged entries. On Downloads, up/down controls reorder queued entries without moving them ahead of the currently running item. Pausing holds the next queued item until resumed; it does not interrupt the active process.</p>
+        <p>Output lines are kept in a 5,000-line in-memory buffer. The Logs page filters those lines with a case-insensitive text search and can clear the buffer. The downloads view also extracts yt-dlp's reported speed and ETA from progress output when present.</p>
+        <p class="references">Source: <a href="../src/app.rs">preset, playlist, retry, queue, log, and output-folder logic</a>; <a href="../src/pages/options.rs">preset and retry controls</a>; <a href="../src/pages/staging.rs">playlist selection and output-folder editor</a>; <a href="../src/pages/downloads.rs">queue and speed/ETA controls</a>; and <a href="../src/pages/logs.rs">log filtering</a>.</p>
+      </section>
+    </main>
+    <footer><a href="index.html">Back to overview</a> · Links target the crate versions locked by this project.</footer>
+  </body>
+</html>
