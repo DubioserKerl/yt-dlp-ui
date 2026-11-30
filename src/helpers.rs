@@ -374,7 +374,8 @@ pub(crate) fn is_youtube_url(value: &str) -> bool {
             || lower.contains("youtu.be/")
             || lower.contains("/playlist?")
             || lower.contains("/shorts/")
-            || lower.contains("/live/"))
+            || lower.contains("/live/")
+            || has_list_parameter(&lower))
 }
 
 pub(crate) fn is_youtube_playlist_url(value: &str) -> bool {
@@ -383,15 +384,17 @@ pub(crate) fn is_youtube_playlist_url(value: &str) -> bool {
         return false;
     }
 
-    let Some((base, query)) = url.split_once('?') else {
-        return false;
-    };
-    base.contains("/playlist")
-        && query.split('&').any(|parameter| {
+    has_list_parameter(&url)
+}
+
+fn has_list_parameter(url: &str) -> bool {
+    url.split_once('?').is_some_and(|(_, query)| {
+        query.split('&').any(|parameter| {
             parameter
                 .split_once('=')
                 .is_some_and(|(key, value)| key == "list" && !value.is_empty())
         })
+    })
 }
 
 pub(crate) fn canonical(url: &str) -> String {
@@ -406,23 +409,23 @@ pub(crate) fn normalize_staging_url(url: &str) -> String {
     };
 
     let parameters: Vec<_> = query.split('&').collect();
-    if let Some(video_id) = parameters.iter().find_map(|parameter| {
+    let video_id = parameters.iter().find_map(|parameter| {
         let (key, value) = parameter.split_once('=')?;
         (key == "v" && !value.is_empty()).then_some(value)
-    }) {
-        return format!("{base}?v={video_id}");
-    }
+    });
+    let playlist_id = parameters.iter().find_map(|parameter| {
+        let (key, value) = parameter.split_once('=')?;
+        (key == "list" && !value.is_empty()).then_some(value)
+    });
 
-    if base.contains("/playlist") {
-        if let Some(playlist_id) = parameters.iter().find_map(|parameter| {
-            let (key, value) = parameter.split_once('=')?;
-            (key == "list" && !value.is_empty()).then_some(value)
-        }) {
-            return format!("{base}?list={playlist_id}");
+    match (video_id, playlist_id) {
+        (Some(video_id), Some(playlist_id)) => {
+            format!("{base}?v={video_id}&list={playlist_id}")
         }
+        (Some(video_id), None) => format!("{base}?v={video_id}"),
+        (None, Some(playlist_id)) => format!("{base}?list={playlist_id}"),
+        (None, None) => base.to_string(),
     }
-
-    base.to_string()
 }
 
 pub(crate) fn parse_command_line(command: &str) -> Result<Vec<String>, String> {
