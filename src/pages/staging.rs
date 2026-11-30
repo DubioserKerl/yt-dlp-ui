@@ -228,32 +228,40 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             }
-            let override_section = ui.collapsing("Override arguments for this download", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Preset override");
-                    egui::ComboBox::from_id_salt(("download-preset", entry.id))
-                        .selected_text(if entry.preset.is_empty() {
-                            "Use baseline"
-                        } else {
-                            &entry.preset
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut entry.preset, String::new(), "Use baseline");
-                            for name in &preset_names {
-                                ui.selectable_value(&mut entry.preset, name.clone(), name);
-                            }
+            let override_section =
+                egui::CollapsingHeader::new("Override arguments for this download")
+                    .id_salt(("staging-download-overrides", entry.id))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Preset override");
+                            egui::ComboBox::from_id_salt(("download-preset", entry.id))
+                                .selected_text(if entry.preset.is_empty() {
+                                    "Use baseline"
+                                } else {
+                                    &entry.preset
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut entry.preset,
+                                        String::new(),
+                                        "Use baseline",
+                                    );
+                                    for name in &preset_names {
+                                        ui.selectable_value(&mut entry.preset, name.clone(), name);
+                                    }
+                                });
                         });
-                });
-                let scope = egui::Id::new(("download-overrides", entry.id));
-                render_overrides(
-                    ui,
-                    &mut entry.overrides,
-                    &override_baseline,
-                    scope,
-                    available_formats,
-                );
-                render_extra_args(ui, &mut entry.extra_args, scope, false);
-            });
+                        let scope = egui::Id::new(("download-overrides", entry.id));
+                        render_overrides(
+                            ui,
+                            &mut entry.overrides,
+                            &override_baseline,
+                            scope,
+                            available_formats,
+                        );
+                        render_extra_args(ui, &mut entry.extra_args, scope, false);
+                    });
             if override_section.body_returned.is_some() && format_state.is_none() {
                 format_load_ids.push(entry.id);
             }
