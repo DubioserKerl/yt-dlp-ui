@@ -330,32 +330,6 @@ impl App {
         Some(selected)
     }
 
-    pub(crate) fn paste_into_staging_url(&mut self) {
-        let pasted = match self.clipboard.as_mut() {
-            Some(clipboard) => match clipboard.get_text() {
-                Ok(text) => text,
-                Err(error) => {
-                    self.notice = format!("Could not paste from clipboard: {error}");
-                    return;
-                }
-            },
-            None => {
-                self.notice = "Clipboard is unavailable".into();
-                return;
-            }
-        };
-
-        let (start, end) = self
-            .staging_input_selection
-            .unwrap_or((self.staging_input_cursor, self.staging_input_cursor));
-        let start_byte = char_index_to_byte(&self.staging_url_input, start);
-        let end_byte = char_index_to_byte(&self.staging_url_input, end);
-        self.staging_url_input
-            .replace_range(start_byte..end_byte, &pasted);
-        self.staging_input_cursor = start + pasted.chars().count();
-        self.staging_input_selection = None;
-    }
-
     fn add_url_with_notification(&mut self, url: &str, notify_when_ready: bool) {
         if !is_youtube_url(url) {
             return;

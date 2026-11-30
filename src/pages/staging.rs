@@ -69,24 +69,39 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                 new_cursor = Some(app.staging_input_cursor);
                 cut_text
             }
-            Some(InputAction::Paste) => {
-                app.paste_into_staging_url();
-                new_cursor = Some(app.staging_input_cursor);
-                None
-            }
+            Some(InputAction::Paste) => None,
             None => None,
         };
         if let Some(text) = clipboard_text {
             ui.ctx().copy_text(text);
         }
+        let mut edit_state = input.state;
+        let mut store_edit_state = false;
         if let Some(cursor) = new_cursor {
-            let mut state = input.state;
-            state
+            edit_state
                 .cursor
                 .set_char_range(Some(egui::text::CCursorRange::one(
                     egui::text::CCursor::new(cursor),
                 )));
-            state.store(ui.ctx(), input.response.id);
+            store_edit_state = true;
+        }
+        if matches!(action, Some(InputAction::Paste)) {
+            let (start, end) = app
+                .staging_input_selection
+                .unwrap_or((app.staging_input_cursor, app.staging_input_cursor));
+            edit_state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(start),
+                    egui::text::CCursor::new(end),
+                )));
+            store_edit_state = true;
+            input.response.request_focus();
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
+        if store_edit_state {
+            edit_state.store(ui.ctx(), input.response.id);
         }
 
         if input.response.changed() {
