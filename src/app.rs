@@ -351,6 +351,7 @@ impl App {
         if !is_youtube_url(url) {
             return;
         }
+        let is_playlist = crate::helpers::is_youtube_playlist_url(url);
         let clean = normalize_staging_url(url);
         let duplicate_in_progress = self
             .staging
@@ -367,6 +368,11 @@ impl App {
             .iter()
             .any(|entry| canonical(&entry.url) == canonical(&clean));
 
+        let mut overrides = std::collections::BTreeMap::new();
+        if is_playlist {
+            overrides.insert("playlist".into(), "true".into());
+        }
+
         self.staging.push(Entry {
             id: self.next_id,
             title: String::new(),
@@ -376,7 +382,7 @@ impl App {
             status: "Ready".into(),
             progress: String::new(),
             error: String::new(),
-            overrides: Default::default(),
+            overrides,
             extra_args: String::new(),
             output_directory: String::new(),
             attempts: 0,
