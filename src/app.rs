@@ -157,6 +157,13 @@ fn is_download_progress_line(line: &str) -> bool {
     line.trim_start().starts_with("[download]") && line.contains('%')
 }
 
+fn char_index_to_byte(text: &str, index: usize) -> usize {
+    text.char_indices()
+        .nth(index)
+        .map(|(byte_index, _)| byte_index)
+        .unwrap_or(text.len())
+}
+
 fn unix_timestamp() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -191,6 +198,8 @@ pub(crate) struct App {
     pub(crate) selected_log_text: Option<(u64, String, String)>,
     pub(crate) preset_name: String,
     pub(crate) staging_url_input: String,
+    pub(crate) staging_input_selection: Option<(usize, usize)>,
+    pub(crate) staging_input_cursor: usize,
     notification_processes: Vec<Child>,
     page: Page,
     next_id: u64,
@@ -272,6 +281,8 @@ impl App {
             selected_log_text: None,
             preset_name: String::new(),
             staging_url_input: String::new(),
+            staging_input_selection: None,
+            staging_input_cursor: 0,
             notification_processes: Vec::new(),
             page: Page::Staging,
             next_id,
@@ -294,6 +305,55 @@ impl App {
 
     pub(crate) fn add_url(&mut self, url: &str) {
         self.add_url_with_notification(url, true);
+    }
+
+    pub(crate) fn selected_staging_url_text(&self) -> Option<String> {
+        let (start, end) = self.staging_input_selection?;
+        let start_byte = char_index_to_byte(&self.staging_url_input, start);
+        let end_byte = char_index_to_byte(&self.staging_url_input, end);
+        (start_byte < end_byte).then(|| self.staging_url_input[start_byte..end_byte].to_string())
+    }
+
+    pub(crate) fn cut_staging_url_text(&mut self) -> Option<String> {
+        let (start, end) = self.staging_input_selection?;
+        let start_byte = char_index_to_byte(&self.staging_url_input, start);
+        let end_byte = char_index_to_byte(&self.staging_url_input, end);
+        if start_byte >= end_byte {
+            return None;
+        }
+
+        let selected = self.staging_url_input[start_byte..end_byte].to_string();
+        self.staging_url_input
+            .replace_range(start_byte..end_byte, "");
+        self.staging_input_cursor = start;
+        self.staging_input_selection = None;
+        Some(selected)
+    }
+
+    pub(crate) fn paste_into_staging_url(&mut self) {
+        let pasted = match self.clipboard.as_mut() {
+            Some(clipboard) => match clipboard.get_text() {
+                Ok(text) => text,
+                Err(error) => {
+                    self.notice = format!("Could not paste from clipboard: {error}");
+                    return;
+                }
+            },
+            None => {
+                self.notice = "Clipboard is unavailable".into();
+                return;
+            }
+        };
+
+        let (start, end) = self
+            .staging_input_selection
+            .unwrap_or((self.staging_input_cursor, self.staging_input_cursor));
+        let start_byte = char_index_to_byte(&self.staging_url_input, start);
+        let end_byte = char_index_to_byte(&self.staging_url_input, end);
+        self.staging_url_input
+            .replace_range(start_byte..end_byte, &pasted);
+        self.staging_input_cursor = start + pasted.chars().count();
+        self.staging_input_selection = None;
     }
 
     fn add_url_with_notification(&mut self, url: &str, notify_when_ready: bool) {

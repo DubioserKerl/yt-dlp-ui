@@ -10,7 +10,92 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.label("YouTube links copied to the clipboard appear here. You can also paste a link below.");
     let mut add_url = false;
     ui.horizontal(|ui| {
-        ui.text_edit_singleline(&mut app.staging_url_input);
+        let input = egui::TextEdit::singleline(&mut app.staging_url_input)
+            .id(egui::Id::new("staging-url-input"))
+            .show(ui);
+        let secondary_clicked = input.response.clicked_by(egui::PointerButton::Secondary);
+        if let Some(range) = input.cursor_range {
+            let selected_range = range.as_sorted_char_range();
+            if selected_range.start < selected_range.end {
+                app.staging_input_selection = Some((selected_range.start, selected_range.end));
+            } else {
+                let cursor = range.primary.ccursor.index;
+                let right_click_keeps_selection = secondary_clicked
+                    && app
+                        .staging_input_selection
+                        .is_some_and(|(start, end)| cursor >= start && cursor <= end);
+                if !right_click_keeps_selection {
+                    app.staging_input_selection = None;
+                }
+                app.staging_input_cursor = cursor;
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum InputAction {
+            Copy,
+            Cut,
+            Paste,
+        }
+
+        let selected_text = app.selected_staging_url_text();
+        let mut action = None;
+        input.response.context_menu(|ui| {
+            if ui
+                .add_enabled(selected_text.is_some(), egui::Button::new("Copy"))
+                .clicked()
+            {
+                action = Some(InputAction::Copy);
+                ui.close_menu();
+            }
+            if ui
+                .add_enabled(selected_text.is_some(), egui::Button::new("Cut"))
+                .clicked()
+            {
+                action = Some(InputAction::Cut);
+                ui.close_menu();
+            }
+            if ui.button("Paste").clicked() {
+                action = Some(InputAction::Paste);
+                ui.close_menu();
+            }
+        });
+
+        let mut new_cursor = None;
+        let clipboard_text = match action {
+            Some(InputAction::Copy) => selected_text,
+            Some(InputAction::Cut) => {
+                let cut_text = app.cut_staging_url_text();
+                new_cursor = Some(app.staging_input_cursor);
+                cut_text
+            }
+            Some(InputAction::Paste) => {
+                app.paste_into_staging_url();
+                new_cursor = Some(app.staging_input_cursor);
+                None
+            }
+            None => None,
+        };
+        if let Some(text) = clipboard_text {
+            ui.ctx().copy_text(text);
+        }
+        if let Some(cursor) = new_cursor {
+            let mut state = input.state;
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(cursor),
+                )));
+            state.store(ui.ctx(), input.response.id);
+        }
+
+        if input.response.changed() {
+            app.staging_input_selection = None;
+            if let Some(range) = input.cursor_range {
+                app.staging_input_cursor = range.primary.ccursor.index;
+            }
+        }
+
         if ui.button("Add URL").clicked() {
             add_url = true;
         }
@@ -19,6 +104,8 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
         let url = app.staging_url_input.clone();
         app.add_url(&url);
         app.staging_url_input.clear();
+        app.staging_input_selection = None;
+        app.staging_input_cursor = 0;
     }
     let mut download_all = false;
     ui.add_enabled_ui(!app.staging.is_empty(), |ui| {
