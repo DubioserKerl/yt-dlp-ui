@@ -8,13 +8,18 @@ use eframe::egui;
 pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.heading("Download staging");
     ui.label("YouTube links copied to the clipboard appear here. You can also paste a link below.");
-    let mut url = String::new();
+    let mut add_url = false;
     ui.horizontal(|ui| {
-        ui.text_edit_singleline(&mut url);
+        ui.text_edit_singleline(&mut app.staging_url_input);
         if ui.button("Add URL").clicked() {
-            app.add_url(&url);
+            add_url = true;
         }
     });
+    if add_url {
+        let url = app.staging_url_input.clone();
+        app.add_url(&url);
+        app.staging_url_input.clear();
+    }
     let mut download_all = false;
     ui.add_enabled_ui(!app.staging.is_empty(), |ui| {
         if ui.button("Download all").clicked() {
