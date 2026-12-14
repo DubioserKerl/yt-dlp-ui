@@ -47,7 +47,7 @@ pub(crate) fn render_overrides(
             .get(spec.key)
             .cloned()
             .unwrap_or_else(|| inherited.clone());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_sized([190.0, 22.0], egui::Label::new(spec.label));
             if ui.checkbox(&mut enabled, "Override").changed() && enabled {
                 value = inherited.clone();
@@ -96,6 +96,7 @@ fn render_format_selector(
         });
     egui::ComboBox::from_id_salt((scope, "format-selector"))
         .selected_text(selected)
+        .truncate()
         .width(300.0)
         .show_ui(ui, |ui| {
             if choices.is_empty() {

@@ -1,4 +1,3 @@
-use super::icons::status_icon;
 use crate::{
     app::App,
     helpers::{is_youtube_playlist_url, render_extra_args, render_overrides},
@@ -150,50 +149,42 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
             Some(crate::model::FormatState::Loaded(formats)) => formats.as_slice(),
             _ => &[],
         };
-        ui.group(|ui| {
-            ui.horizontal(|ui| {
-                status_icon(ui, entry.error.is_empty());
-                ui.vertical(|ui| {
-                    if !entry.title.is_empty() {
-                        ui.strong(&entry.title);
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(&entry.url);
-                        if entry.already_in_history {
-                            ui.colored_label(
-                                egui::Color32::YELLOW,
-                                "⚠ Already in download history",
-                            );
+        super::video_card(ui, |ui| {
+            super::video_header(
+                ui,
+                &entry.title,
+                &entry.url,
+                Some(entry.error.is_empty()),
+                entry.already_in_history,
+                |ui| {
+                    match format_state {
+                        Some(crate::model::FormatState::Loading) => {
+                            ui.label("Loading formats…");
+                            ui.spinner();
                         }
-                    });
-                });
-                if entry.error.is_empty() && ui.button("Download").clicked() {
-                    start_ids.push(entry.id);
-                }
-                if !entry.error.is_empty() && ui.button("Retry").clicked() {
-                    retry_ids.push(entry.id);
-                }
-                if ui.button("Remove").clicked() {
-                    remove_id = Some(entry.id);
-                }
-                match format_state {
-                    Some(crate::model::FormatState::Loading) => {
-                        ui.spinner();
-                        ui.label("Loading formats…");
-                    }
-                    Some(crate::model::FormatState::Loaded(formats)) => {
-                        ui.label(format!("{} formats loaded", formats.len()));
-                        if ui.button("Reload formats").clicked() {
-                            format_load_ids.push(entry.id);
+                        Some(crate::model::FormatState::Loaded(formats)) => {
+                            if ui.button("Reload formats").clicked() {
+                                format_load_ids.push(entry.id);
+                            }
+                            ui.label(format!("{} formats loaded", formats.len()));
+                        }
+                        Some(crate::model::FormatState::Failed(_)) | None => {
+                            if ui.button("Load formats").clicked() {
+                                format_load_ids.push(entry.id);
+                            }
                         }
                     }
-                    Some(crate::model::FormatState::Failed(_)) | None => {
-                        if ui.button("Load formats").clicked() {
-                            format_load_ids.push(entry.id);
-                        }
+                    if ui.button("Remove").clicked() {
+                        remove_id = Some(entry.id);
                     }
-                }
-            });
+                    if entry.error.is_empty() && ui.button("Download").clicked() {
+                        start_ids.push(entry.id);
+                    }
+                    if !entry.error.is_empty() && ui.button("Retry").clicked() {
+                        retry_ids.push(entry.id);
+                    }
+                },
+            );
             if let Some(crate::model::FormatState::Failed(error)) = format_state {
                 ui.colored_label(egui::Color32::RED, error);
             }
@@ -205,12 +196,17 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.horizontal(|ui| {
                 ui.label("Output folder override");
-                ui.text_edit_singleline(&mut entry.output_directory);
-                if ui.button("Browse…").clicked() {
-                    if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                        entry.output_directory = path.display().to_string();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Browse…").clicked() {
+                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                            entry.output_directory = path.display().to_string();
+                        }
                     }
-                }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut entry.output_directory)
+                            .desired_width(f32::INFINITY),
+                    );
+                });
             });
             if has_playlist {
                 if app.playlist_loading.contains(&entry.id) {

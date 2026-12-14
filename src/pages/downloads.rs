@@ -28,26 +28,9 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut cancel_id = None;
     let mut move_request = None;
     for entry in &app.downloads {
-        ui.group(|ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    if !entry.title.is_empty() {
-                        ui.strong(&entry.title);
-                    }
-                    ui.label(&entry.url);
-                });
-                ui.strong(&entry.status);
+        super::video_card(ui, |ui| {
+            super::video_header(ui, &entry.title, &entry.url, None, false, |ui| {
                 if entry.status == "Queued" {
-                    if arrow_button(
-                        ui,
-                        ArrowDirection::Up,
-                        app.can_move_download(entry.id, -1),
-                        "Move up",
-                    )
-                    .clicked()
-                    {
-                        move_request = Some((entry.id, -1));
-                    }
                     if arrow_button(
                         ui,
                         ArrowDirection::Down,
@@ -58,6 +41,16 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                     {
                         move_request = Some((entry.id, 1));
                     }
+                    if arrow_button(
+                        ui,
+                        ArrowDirection::Up,
+                        app.can_move_download(entry.id, -1),
+                        "Move up",
+                    )
+                    .clicked()
+                    {
+                        move_request = Some((entry.id, -1));
+                    }
                 }
                 if entry.status != "Queued"
                     && entry.status != "Cancelling…"
@@ -65,6 +58,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui) {
                 {
                     cancel_id = Some(entry.id);
                 }
+                ui.strong(&entry.status);
             });
             if entry.status == "Queued" {
                 ui.label("Waiting for the previous download to finish");
